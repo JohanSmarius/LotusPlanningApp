@@ -1,0 +1,214 @@
+Index: Application.Tests/Commands/Staff/UpdateStaffCommandHandlerTests.cs
+IDEA additional info:
+Subsystem: com.intellij.openapi.diff.impl.patch.BaseRevisionTextPatchEP
+<+>using Application;\r\nusing Application.Commands.Staff;\r\nusing Application.Common;\r\nusing Entities;\r\nusing Microsoft.Extensions.Logging;\r\nusing Moq;\r\nusing Xunit;\r\n\r\nnamespace Application.Tests.Commands.Staff;\r\n\r\n/// <summary>\r\n/// Tests for UpdateStaffCommandHandler\r\n/// </summary>\r\npublic class UpdateStaffCommandHandlerTests\r\n{\r\n    private readonly Mock<IStaffRepository> _mockRepository;\r\n    private readonly Mock<ILogger<UpdateStaffCommandHandler>> _mockLogger;\r\n    private readonly UpdateStaffCommandHandler _handler;\r\n\r\n    public UpdateStaffCommandHandlerTests()\r\n    {\r\n        _mockRepository = new Mock<IStaffRepository>();\r\n        _mockLogger = new Mock<ILogger<UpdateStaffCommandHandler>>();\r\n        _handler = new UpdateStaffCommandHandler(_mockRepository.Object, _mockLogger.Object);\r\n    }\r\n\r\n    [Fact]\r\n    public void Constructor_WithValidParameters_InitializesHandler()\r\n    {\r\n        // Arrange & Act\r\n        var handler = new UpdateStaffCommandHandler(_mockRepository.Object, _mockLogger.Object);\r\n\r\n        // Assert\r\n        Assert.NotNull(handler);\r\n    }\r\n\r\n    [Fact]\r\n    public async Task Handle_EmailNotUnique_ThrowsApplicationLayerException()\r\n    {\r\n        // Arrange\r\n        var staff = new Entities.Staff\r\n        {\r\n            Id = 1,\r\n            FirstName = \"John\",\r\n            LastName = \"Doe\",\r\n            Email = \"john@example.com\"\r\n        };\r\n        var command = new UpdateStaffCommand(staff);\r\n        _mockRepository.Setup(r => r.IsEmailUniqueAsync(staff.Email, staff.Id)).ReturnsAsync(false);\r\n\r\n        // Act & Assert\r\n        var exception = await Assert.ThrowsAsync<ApplicationLayerException>(() => _handler.Handle(command));\r\n        Assert.Contains(\"already in use\", exception.Message);\r\n        Assert.Contains(staff.Email, exception.Message);\r\n    }\r\n\r\n    [Fact]\r\n    public async Task Handle_ValidUpdate_UpdatesStaffAndReturnsResult()\r\n    {\r\n        // Arrange\r\n        var staff = new Entities.Staff\r\n        {\r\n            Id = 1,\r\n            FirstName = \"John\",\r\n            LastName = \"Doe\",\r\n            Email = \"john@example.com\"\r\n        };\r\n        var command = new UpdateStaffCommand(staff);\r\n        var updatedStaff = new Entities.Staff\r\n        {\r\n            Id = 1,\r\n            FirstName = \"John\",\r\n            LastName = \"Doe\",\r\n            Email = \"john@example.com\",\r\n            UpdatedAt = DateTime.UtcNow\r\n        };\r\n\r\n        _mockRepository.Setup(r => r.IsEmailUniqueAsync(staff.Email, staff.Id)).ReturnsAsync(true);\r\n        _mockRepository.Setup(r => r.UpdateStaffAsync(staff)).ReturnsAsync(updatedStaff);\r\n\r\n        // Act\r\n        var result = await _handler.Handle(command);\r\n\r\n        // Assert\r\n        Assert.NotNull(result);\r\n        Assert.Equal(updatedStaff.Id, result.Id);\r\n        _mockRepository.Verify(r => r.UpdateStaffAsync(staff), Times.Once);\r\n    }\r\n\r\n    [Fact]\r\n    public async Task Handle_ValidUpdate_SetsUpdatedAt()\r\n    {\r\n        // Arrange\r\n        var beforeUpdate = DateTime.UtcNow;\r\n        var staff = new Entities.Staff\r\n        {\r\n            Id = 1,\r\n            FirstName = \"John\",\r\n            LastName = \"Doe\",\r\n            Email = \"john@example.com\",\r\n            UpdatedAt = null\r\n        };\r\n        var command = new UpdateStaffCommand(staff);\r\n\r\n        _mockRepository.Setup(r => r.IsEmailUniqueAsync(staff.Email, staff.Id)).ReturnsAsync(true);\r\n        _mockRepository.Setup(r => r.UpdateStaffAsync(staff)).ReturnsAsync(staff);\r\n\r\n        // Act\r\n        await _handler.Handle(command);\r\n        var afterUpdate = DateTime.UtcNow;\r\n\r\n        // Assert\r\n        Assert.NotNull(staff.UpdatedAt);\r\n        Assert.True(staff.UpdatedAt >= beforeUpdate);\r\n        Assert.True(staff.UpdatedAt <= afterUpdate);\r\n    }\r\n\r\n    [Fact]\r\n    public async Task Handle_ValidUpdate_LogsInformation()\r\n    {\r\n        // Arrange\r\n        var staff = new Entities.Staff\r\n        {\r\n            Id = 1,\r\n            FirstName = \"John\",\r\n            LastName = \"Doe\",\r\n            Email = \"john@example.com\"\r\n        };\r\n        var command = new UpdateStaffCommand(staff);\r\n\r\n        _mockRepository.Setup(r => r.IsEmailUniqueAsync(staff.Email, staff.Id)).ReturnsAsync(true);\r\n        _mockRepository.Setup(r => r.UpdateStaffAsync(staff)).ReturnsAsync(staff);\r\n\r\n        // Act\r\n        await _handler.Handle(command);\r\n\r\n        // Assert\r\n        _mockLogger.Verify(\r\n            x => x.Log(\r\n                LogLevel.Information,\r\n                It.IsAny<EventId>(),\r\n                It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains(\"updated successfully\")),\r\n                It.IsAny<Exception>(),\r\n                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),\r\n            Times.Once);\r\n    }\r\n\r\n    [Fact]\r\n    public async Task Handle_WithCancellationToken_UpdatesStaffSuccessfully()\r\n    {\r\n        // Arrange\r\n        var staff = new Entities.Staff\r\n        {\r\n            Id = 1,\r\n            FirstName = \"John\",\r\n            LastName = \"Doe\",\r\n            Email = \"john@example.com\"\r\n        };\r\n        var command = new UpdateStaffCommand(staff);\r\n        var cancellationToken = new CancellationToken();\r\n\r\n        _mockRepository.Setup(r => r.IsEmailUniqueAsync(staff.Email, staff.Id)).ReturnsAsync(true);\r\n        _mockRepository.Setup(r => r.UpdateStaffAsync(staff)).ReturnsAsync(staff);\r\n\r\n        // Act\r\n        var result = await _handler.Handle(command, cancellationToken);\r\n\r\n        // Assert\r\n        Assert.NotNull(result);\r\n        Assert.Equal(staff.Id, result.Id);\r\n    }\r\n\r\n    [Fact]\r\n    public async Task Handle_EmailUniqueCheck_PassesCorrectParameters()\r\n    {\r\n        // Arrange\r\n        var staff = new Entities.Staff\r\n        {\r\n            Id = 42,\r\n            FirstName = \"John\",\r\n            LastName = \"Doe\",\r\n            Email = \"unique@example.com\"\r\n        };\r\n        var command = new UpdateStaffCommand(staff);\r\n\r\n        _mockRepository.Setup(r => r.IsEmailUniqueAsync(staff.Email, staff.Id)).ReturnsAsync(true);\r\n        _mockRepository.Setup(r => r.UpdateStaffAsync(staff)).ReturnsAsync(staff);\r\n\r\n        // Act\r\n        await _handler.Handle(command);\r\n\r\n        // Assert\r\n        _mockRepository.Verify(r => r.IsEmailUniqueAsync(\"unique@example.com\", 42), Times.Once);\r\n    }\r\n\r\n    [Fact]\r\n    public async Task Handle_WithPastCertificationExpiry_ThrowsApplicationLayerException()\r\n    {\r\n        // Arrange\r\n        var staff = new Entities.Staff\r\n        {\r\n            Id = 1,\r\n            FirstName = \"Jane\",\r\n            LastName = \"Smith\",\r\n            Email = \"jane@example.com\",\r\n            CertificationLevel = \"Basic\",\r\n            CertificationExpiry = DateTime.UtcNow.AddDays(-1) // yesterday — must be rejected\r\n        };\r\n        var command = new UpdateStaffCommand(staff);\r\n\r\n        _mockRepository.Setup(r => r.IsEmailUniqueAsync(staff.Email, staff.Id)).ReturnsAsync(true);\r\n\r\n        // Act & Assert\r\n        var exception = await Assert.ThrowsAsync<ApplicationLayerException>(() => _handler.Handle(command));\r\n        Assert.Contains(\"future\", exception.Message, StringComparison.OrdinalIgnoreCase);\r\n    }\r\n\r\n    [Fact]\r\n    public async Task Handle_WithTodayCertificationExpiry_ThrowsApplicationLayerException()\r\n    {\r\n        // Arrange — a date equal to \"now\" is not in the future either\r\n        var staff = new Entities.Staff\r\n        {\r\n            Id = 1,\r\n            FirstName = \"Jane\",\r\n            LastName = \"Smith\",\r\n            Email = \"jane@example.com\",\r\n            CertificationLevel = \"Basic\",\r\n            CertificationExpiry = DateTime.UtcNow\r\n        };\r\n        var command = new UpdateStaffCommand(staff);\r\n\r\n        _mockRepository.Setup(r => r.IsEmailUniqueAsync(staff.Email, staff.Id)).ReturnsAsync(true);\r\n\r\n        // Act & Assert\r\n        var exception = await Assert.ThrowsAsync<ApplicationLayerException>(() => _handler.Handle(command));\r\n        Assert.Contains(\"future\", exception.Message, StringComparison.OrdinalIgnoreCase);\r\n    }\r\n\r\n    [Fact]\r\n    public async Task Handle_WithFutureCertificationExpiry_UpdatesSuccessfully()\r\n    {\r\n        // Arrange\r\n        var staff = new Entities.Staff\r\n        {\r\n            Id = 1,\r\n            FirstName = \"Jane\",\r\n            LastName = \"Smith\",\r\n            Email = \"jane@example.com\",\r\n            CertificationLevel = \"Advanced\",\r\n            CertificationExpiry = DateTime.UtcNow.AddYears(1) // valid future date\r\n        };\r\n        var command = new UpdateStaffCommand(staff);\r\n\r\n        _mockRepository.Setup(r => r.IsEmailUniqueAsync(staff.Email, staff.Id)).ReturnsAsync(true);\r\n        _mockRepository.Setup(r => r.UpdateStaffAsync(staff)).ReturnsAsync(staff);\r\n\r\n        // Act\r\n        var result = await _handler.Handle(command);\r\n\r\n        // Assert\r\n        Assert.NotNull(result);\r\n        Assert.Equal(staff.Id, result.Id);\r\n        _mockRepository.Verify(r => r.UpdateStaffAsync(staff), Times.Once);\r\n    }\r\n\r\n    [Fact]\r\n    public async Task Handle_WithNullCertificationExpiry_UpdatesSuccessfully()\r\n    {\r\n        // Arrange — no expiry date set is perfectly valid\r\n        var staff = new Entities.Staff\r\n        {\r\n            Id = 1,\r\n            FirstName = \"Jane\",\r\n            LastName = \"Smith\",\r\n            Email = \"jane@example.com\",\r\n            CertificationExpiry = null\r\n        };\r\n        var command = new UpdateStaffCommand(staff);\r\n\r\n        _mockRepository.Setup(r => r.IsEmailUniqueAsync(staff.Email, staff.Id)).ReturnsAsync(true);\r\n        _mockRepository.Setup(r => r.UpdateStaffAsync(staff)).ReturnsAsync(staff);\r\n\r\n        // Act\r\n        var result = await _handler.Handle(command);\r\n\r\n        // Assert\r\n        Assert.NotNull(result);\r\n        _mockRepository.Verify(r => r.UpdateStaffAsync(staff), Times.Once);\r\n    }\r\n}\r\n
+===================================================================
+diff --git a/Application.Tests/Commands/Staff/UpdateStaffCommandHandlerTests.cs b/Application.Tests/Commands/Staff/UpdateStaffCommandHandlerTests.cs
+--- a/Application.Tests/Commands/Staff/UpdateStaffCommandHandlerTests.cs	(revision 4dcf87ecdc628f6439f6bb651b4a10121806b8b2)
++++ b/Application.Tests/Commands/Staff/UpdateStaffCommandHandlerTests.cs
+@@ -288,4 +288,68 @@
+         Assert.NotNull(result);
+         _mockRepository.Verify(r => r.UpdateStaffAsync(staff), Times.Once);
+     }
++
++    [Fact]
++    public void CertificationRule_WithNullExpiry_ReturnsFalse()
++    {
++        var staff = new Entities.Staff
++        {
++            FirstName = "Test",
++            LastName = "User",
++            Email = "test@example.com",
++            CertificationExpiry = null
++        };
++
++        var result = StaffEligibilityRules.HasValidCertificationForAssignment(staff, new DateTime(2027, 1, 2));
++
++        Assert.False(result);
++    }
++
++    [Fact]
++    public void CertificationRule_WithExpiryOnAssignmentDate_ReturnsFalse()
++    {
++        var staff = new Entities.Staff
++        {
++            FirstName = "Test",
++            LastName = "User",
++            Email = "test@example.com",
++            CertificationExpiry = new DateTime(2027, 1, 2, 23, 59, 0)
++        };
++
++        var result = StaffEligibilityRules.HasValidCertificationForAssignment(staff, new DateTime(2027, 1, 2, 8, 0, 0));
++
++        Assert.False(result);
++    }
++
++    [Fact]
++    public void CertificationRule_WithExpiryBeforeAssignmentDate_ReturnsFalse()
++    {
++        var staff = new Entities.Staff
++        {
++            FirstName = "Test",
++            LastName = "User",
++            Email = "test@example.com",
++            CertificationExpiry = new DateTime(2027, 1, 1)
++        };
++
++        var result = StaffEligibilityRules.HasValidCertificationForAssignment(staff, new DateTime(2027, 1, 2));
++
++        Assert.False(result);
++    }
++
++    [Fact]
++    public void CertificationRule_WithExpiryAfterAssignmentDate_ReturnsTrue()
++    {
++        var staff = new Entities.Staff
++        {
++            FirstName = "Test",
++            LastName = "User",
++            Email = "test@example.com",
++            CertificationExpiry = new DateTime(2027, 1, 3)
++        };
++
++        var result = StaffEligibilityRules.HasValidCertificationForAssignment(staff, new DateTime(2027, 1, 2));
++
++        Assert.True(result);
++    }
+ }
+Index: Application.Tests/Commands/Events/DeleteEventCommandHandlerTests.cs
+IDEA additional info:
+Subsystem: com.intellij.openapi.diff.impl.patch.BaseRevisionTextPatchEP
+<+>using Application.Commands.Events;\r\nusing Entities;\r\nusing Microsoft.Extensions.Logging;\r\nusing Moq;\r\nusing Xunit;\r\n\r\nnamespace Application.Tests.Commands.Events;\r\n\r\npublic class DeleteEventCommandHandlerTests\r\n{\r\n    private readonly Mock<IEventRepository> _mockRepository;\r\n    private readonly Mock<ILogger<DeleteEventCommandHandler>> _mockLogger;\r\n    private readonly DeleteEventCommandHandler _handler;\r\n\r\n    public DeleteEventCommandHandlerTests()\r\n    {\r\n        _mockRepository = new Mock<IEventRepository>();\r\n        _mockLogger = new Mock<ILogger<DeleteEventCommandHandler>>();\r\n        _handler = new DeleteEventCommandHandler(_mockRepository.Object, _mockLogger.Object);\r\n    }\r\n\r\n    [Fact]\r\n    public void Constructor_WithValidParameters_InitializesHandler()\r\n    {\r\n        // Arrange\r\n        var mockRepository = new Mock<IEventRepository>();\r\n        var mockLogger = new Mock<ILogger<DeleteEventCommandHandler>>();\r\n\r\n        // Act\r\n        var handler = new DeleteEventCommandHandler(mockRepository.Object, mockLogger.Object);\r\n\r\n        // Assert\r\n        Assert.NotNull(handler);\r\n    }\r\n\r\n    [Fact]\r\n    public async Task Handle_EventExists_DeletesEventAndReturnsTrue()\r\n    {\r\n        // Arrange\r\n        var eventId = 1;\r\n        var command = new DeleteEventCommand(eventId);\r\n\r\n        var existingEvent = new Event\r\n        {\r\n            Id = eventId,\r\n            Name = \"Test Event\",\r\n            StartDate = DateTime.UtcNow.AddDays(1),\r\n            EndDate = DateTime.UtcNow.AddDays(2),\r\n            Location = \"Test Location\",\r\n            Status = EventStatus.Requested\r\n        };\r\n\r\n        var allEvents = new List<Event>\r\n        {\r\n            existingEvent,\r\n            new Event { Id = 2, Name = \"Other Event\", StartDate = DateTime.UtcNow, EndDate = DateTime.UtcNow.AddDays(1), Location = \"Other Location\" }\r\n        };\r\n\r\n        _mockRepository.Setup(r => r.GetEventByIdAsync(eventId)).ReturnsAsync(existingEvent);\r\n        _mockRepository.Setup(r => r.GetAllEventsAsync()).ReturnsAsync(allEvents);\r\n        _mockRepository.Setup(r => r.DeleteEventAsync(eventId)).Returns(Task.CompletedTask);\r\n\r\n        // Act\r\n        var result = await _handler.Handle(command);\r\n\r\n        // Assert\r\n        Assert.True(result);\r\n        _mockRepository.Verify(r => r.GetEventByIdAsync(eventId), Times.Once);\r\n        _mockRepository.Verify(r => r.GetAllEventsAsync(), Times.Once);\r\n        _mockRepository.Verify(r => r.DeleteEventAsync(eventId), Times.Once);\r\n        _mockLogger.Verify(\r\n            x => x.Log(\r\n                LogLevel.Information,\r\n                It.IsAny<EventId>(),\r\n                It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains($\"Event {eventId} deleted successfully\")),\r\n                It.IsAny<Exception>(),\r\n                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),\r\n            Times.Once);\r\n    }\r\n\r\n    [Fact]\r\n    public async Task Handle_EventNotFound_ReturnsFalseAndLogsWarning()\r\n    {\r\n        // Arrange\r\n        var eventId = 999;\r\n        var command = new DeleteEventCommand(eventId);\r\n\r\n        var allEvents = new List<Event>\r\n        {\r\n            new Event { Id = 1, Name = \"Event 1\", StartDate = DateTime.UtcNow, EndDate = DateTime.UtcNow.AddDays(1), Location = \"Location 1\" },\r\n            new Event { Id = 2, Name = \"Event 2\", StartDate = DateTime.UtcNow, EndDate = DateTime.UtcNow.AddDays(1), Location = \"Location 2\" }\r\n        };\r\n\r\n        _mockRepository.Setup(r => r.GetEventByIdAsync(eventId)).ReturnsAsync((Event?)null);\r\n        _mockRepository.Setup(r => r.GetAllEventsAsync()).ReturnsAsync(allEvents);\r\n\r\n        // Act\r\n        var result = await _handler.Handle(command);\r\n\r\n        // Assert\r\n        Assert.False(result);\r\n        _mockRepository.Verify(r => r.GetEventByIdAsync(eventId), Times.Once);\r\n        _mockRepository.Verify(r => r.GetAllEventsAsync(), Times.Once);\r\n        _mockRepository.Verify(r => r.DeleteEventAsync(It.IsAny<int>()), Times.Never);\r\n        _mockLogger.Verify(\r\n            x => x.Log(\r\n                LogLevel.Warning,\r\n                It.IsAny<EventId>(),\r\n                It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains($\"Attempted to delete non-existent event {eventId}\")),\r\n                It.IsAny<Exception>(),\r\n                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),\r\n            Times.Once);\r\n    }\r\n\r\n    [Fact]\r\n    public async Task Handle_EmptyEventList_ReturnsFalseAndLogsWarning()\r\n    {\r\n        // Arrange\r\n        var eventId = 1;\r\n        var command = new DeleteEventCommand(eventId);\r\n\r\n        var emptyEvents = new List<Event>();\r\n\r\n        _mockRepository.Setup(r => r.GetEventByIdAsync(eventId)).ReturnsAsync((Event?)null);\r\n        _mockRepository.Setup(r => r.GetAllEventsAsync()).ReturnsAsync(emptyEvents);\r\n\r\n        // Act\r\n        var result = await _handler.Handle(command);\r\n\r\n        // Assert\r\n        Assert.False(result);\r\n        _mockRepository.Verify(r => r.DeleteEventAsync(It.IsAny<int>()), Times.Never);\r\n        _mockLogger.Verify(\r\n            x => x.Log(\r\n                LogLevel.Warning,\r\n                It.IsAny<EventId>(),\r\n                It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains(\"Attempted to delete non-existent event\")),\r\n                It.IsAny<Exception>(),\r\n                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),\r\n            Times.Once);\r\n    }\r\n\r\n    [Fact]\r\n    public async Task Handle_EventExistsAsFirstInList_DeletesEventSuccessfully()\r\n    {\r\n        // Arrange\r\n        var eventId = 1;\r\n        var command = new DeleteEventCommand(eventId);\r\n\r\n        var targetEvent = new Event\r\n        {\r\n            Id = eventId,\r\n            Name = \"First Event\",\r\n            StartDate = DateTime.UtcNow,\r\n            EndDate = DateTime.UtcNow.AddDays(1),\r\n            Location = \"Location\"\r\n        };\r\n\r\n        var allEvents = new List<Event>\r\n        {\r\n            targetEvent,\r\n            new Event { Id = 2, Name = \"Second Event\", StartDate = DateTime.UtcNow, EndDate = DateTime.UtcNow.AddDays(1), Location = \"Location 2\" },\r\n            new Event { Id = 3, Name = \"Third Event\", StartDate = DateTime.UtcNow, EndDate = DateTime.UtcNow.AddDays(1), Location = \"Location 3\" }\r\n        };\r\n\r\n        _mockRepository.Setup(r => r.GetEventByIdAsync(eventId)).ReturnsAsync(targetEvent);\r\n        _mockRepository.Setup(r => r.GetAllEventsAsync()).ReturnsAsync(allEvents);\r\n        _mockRepository.Setup(r => r.DeleteEventAsync(eventId)).Returns(Task.CompletedTask);\r\n\r\n        // Act\r\n        var result = await _handler.Handle(command);\r\n\r\n        // Assert\r\n        Assert.True(result);\r\n        _mockRepository.Verify(r => r.DeleteEventAsync(eventId), Times.Once);\r\n    }\r\n\r\n    [Fact]\r\n    public async Task Handle_EventExistsAsLastInList_DeletesEventSuccessfully()\r\n    {\r\n        // Arrange\r\n        var eventId = 3;\r\n        var command = new DeleteEventCommand(eventId);\r\n\r\n        var targetEvent = new Event\r\n        {\r\n            Id = eventId,\r\n            Name = \"Last Event\",\r\n            StartDate = DateTime.UtcNow,\r\n            EndDate = DateTime.UtcNow.AddDays(1),\r\n            Location = \"Location\"\r\n        };\r\n\r\n        var allEvents = new List<Event>\r\n        {\r\n            new Event { Id = 1, Name = \"First Event\", StartDate = DateTime.UtcNow, EndDate = DateTime.UtcNow.AddDays(1), Location = \"Location 1\" },\r\n            new Event { Id = 2, Name = \"Second Event\", StartDate = DateTime.UtcNow, EndDate = DateTime.UtcNow.AddDays(1), Location = \"Location 2\" },\r\n            targetEvent\r\n        };\r\n\r\n        _mockRepository.Setup(r => r.GetEventByIdAsync(eventId)).ReturnsAsync(targetEvent);\r\n        _mockRepository.Setup(r => r.GetAllEventsAsync()).ReturnsAsync(allEvents);\r\n        _mockRepository.Setup(r => r.DeleteEventAsync(eventId)).Returns(Task.CompletedTask);\r\n\r\n        // Act\r\n        var result = await _handler.Handle(command);\r\n\r\n        // Assert\r\n        Assert.True(result);\r\n        _mockRepository.Verify(r => r.DeleteEventAsync(eventId), Times.Once);\r\n    }\r\n\r\n    [Fact]\r\n    public async Task Handle_SingleEventInList_DeletesSuccessfully()\r\n    {\r\n        // Arrange\r\n        var eventId = 1;\r\n        var command = new DeleteEventCommand(eventId);\r\n\r\n        var singleEvent = new Event\r\n        {\r\n            Id = eventId,\r\n            Name = \"Only Event\",\r\n            StartDate = DateTime.UtcNow,\r\n            EndDate = DateTime.UtcNow.AddDays(1),\r\n            Location = \"Location\"\r\n        };\r\n\r\n        var allEvents = new List<Event> { singleEvent };\r\n\r\n        _mockRepository.Setup(r => r.GetEventByIdAsync(eventId)).ReturnsAsync(singleEvent);\r\n        _mockRepository.Setup(r => r.GetAllEventsAsync()).ReturnsAsync(allEvents);\r\n        _mockRepository.Setup(r => r.DeleteEventAsync(eventId)).Returns(Task.CompletedTask);\r\n\r\n        // Act\r\n        var result = await _handler.Handle(command);\r\n\r\n        // Assert\r\n        Assert.True(result);\r\n        _mockRepository.Verify(r => r.DeleteEventAsync(eventId), Times.Once);\r\n    }\r\n\r\n    [Fact]\r\n    public async Task Handle_WithCancellationToken_PassesTokenCorrectly()\r\n    {\r\n        // Arrange\r\n        var eventId = 1;\r\n        var command = new DeleteEventCommand(eventId);\r\n        var cancellationToken = new CancellationToken();\r\n\r\n        var existingEvent = new Event\r\n        {\r\n            Id = eventId,\r\n            Name = \"Test Event\",\r\n            StartDate = DateTime.UtcNow,\r\n            EndDate = DateTime.UtcNow.AddDays(1),\r\n            Location = \"Location\"\r\n        };\r\n\r\n        var allEvents = new List<Event> { existingEvent };\r\n\r\n        _mockRepository.Setup(r => r.GetEventByIdAsync(eventId)).ReturnsAsync(existingEvent);\r\n        _mockRepository.Setup(r => r.GetAllEventsAsync()).ReturnsAsync(allEvents);\r\n        _mockRepository.Setup(r => r.DeleteEventAsync(eventId)).Returns(Task.CompletedTask);\r\n\r\n        // Act\r\n        var result = await _handler.Handle(command, cancellationToken);\r\n\r\n        // Assert\r\n        Assert.True(result);\r\n    }\r\n\r\n    [Fact]\r\n    public async Task Handle_MultipleEventsWithSameProperties_FindsCorrectEventById()\r\n    {\r\n        // Arrange\r\n        var eventId = 2;\r\n        var command = new DeleteEventCommand(eventId);\r\n\r\n        var allEvents = new List<Event>\r\n        {\r\n            new Event { Id = 1, Name = \"Duplicate Name\", StartDate = DateTime.UtcNow, EndDate = DateTime.UtcNow.AddDays(1), Location = \"Same Location\" },\r\n            new Event { Id = 2, Name = \"Duplicate Name\", StartDate = DateTime.UtcNow, EndDate = DateTime.UtcNow.AddDays(1), Location = \"Same Location\" },\r\n            new Event { Id = 3, Name = \"Duplicate Name\", StartDate = DateTime.UtcNow, EndDate = DateTime.UtcNow.AddDays(1), Location = \"Same Location\" }\r\n        };\r\n\r\n        _mockRepository.Setup(r => r.GetEventByIdAsync(eventId)).ReturnsAsync(allEvents[1]);\r\n        _mockRepository.Setup(r => r.GetAllEventsAsync()).ReturnsAsync(allEvents);\r\n        _mockRepository.Setup(r => r.DeleteEventAsync(eventId)).Returns(Task.CompletedTask);\r\n\r\n        // Act\r\n        var result = await _handler.Handle(command);\r\n\r\n        // Assert\r\n        Assert.True(result);\r\n        _mockRepository.Verify(r => r.DeleteEventAsync(eventId), Times.Once);\r\n        _mockLogger.Verify(\r\n            x => x.Log(\r\n                LogLevel.Information,\r\n                It.IsAny<EventId>(),\r\n                It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains($\"Event {eventId} deleted successfully\")),\r\n                It.IsAny<Exception>(),\r\n                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),\r\n            Times.Once);\r\n    }\r\n}\r\n
+===================================================================
+diff --git a/Application.Tests/Commands/Events/DeleteEventCommandHandlerTests.cs b/Application.Tests/Commands/Events/DeleteEventCommandHandlerTests.cs
+--- a/Application.Tests/Commands/Events/DeleteEventCommandHandlerTests.cs	(revision 4dcf87ecdc628f6439f6bb651b4a10121806b8b2)
++++ b/Application.Tests/Commands/Events/DeleteEventCommandHandlerTests.cs
+@@ -50,14 +50,7 @@
+             Status = EventStatus.Requested
+         };
+ 
+-        var allEvents = new List<Event>
+-        {
+-            existingEvent,
+-            new Event { Id = 2, Name = "Other Event", StartDate = DateTime.UtcNow, EndDate = DateTime.UtcNow.AddDays(1), Location = "Other Location" }
+-        };
+-
+         _mockRepository.Setup(r => r.GetEventByIdAsync(eventId)).ReturnsAsync(existingEvent);
+-        _mockRepository.Setup(r => r.GetAllEventsAsync()).ReturnsAsync(allEvents);
+         _mockRepository.Setup(r => r.DeleteEventAsync(eventId)).Returns(Task.CompletedTask);
+ 
+         // Act
+@@ -66,7 +59,6 @@
+         // Assert
+         Assert.True(result);
+         _mockRepository.Verify(r => r.GetEventByIdAsync(eventId), Times.Once);
+-        _mockRepository.Verify(r => r.GetAllEventsAsync(), Times.Once);
+         _mockRepository.Verify(r => r.DeleteEventAsync(eventId), Times.Once);
+         _mockLogger.Verify(
+             x => x.Log(
+@@ -85,14 +77,7 @@
+         var eventId = 999;
+         var command = new DeleteEventCommand(eventId);
+ 
+-        var allEvents = new List<Event>
+-        {
+-            new Event { Id = 1, Name = "Event 1", StartDate = DateTime.UtcNow, EndDate = DateTime.UtcNow.AddDays(1), Location = "Location 1" },
+-            new Event { Id = 2, Name = "Event 2", StartDate = DateTime.UtcNow, EndDate = DateTime.UtcNow.AddDays(1), Location = "Location 2" }
+-        };
+-
+         _mockRepository.Setup(r => r.GetEventByIdAsync(eventId)).ReturnsAsync((Event?)null);
+-        _mockRepository.Setup(r => r.GetAllEventsAsync()).ReturnsAsync(allEvents);
+ 
+         // Act
+         var result = await _handler.Handle(command);
+@@ -100,7 +85,6 @@
+         // Assert
+         Assert.False(result);
+         _mockRepository.Verify(r => r.GetEventByIdAsync(eventId), Times.Once);
+-        _mockRepository.Verify(r => r.GetAllEventsAsync(), Times.Once);
+         _mockRepository.Verify(r => r.DeleteEventAsync(It.IsAny<int>()), Times.Never);
+         _mockLogger.Verify(
+             x => x.Log(
+@@ -119,10 +103,7 @@
+         var eventId = 1;
+         var command = new DeleteEventCommand(eventId);
+ 
+-        var emptyEvents = new List<Event>();
+-
+         _mockRepository.Setup(r => r.GetEventByIdAsync(eventId)).ReturnsAsync((Event?)null);
+-        _mockRepository.Setup(r => r.GetAllEventsAsync()).ReturnsAsync(emptyEvents);
+ 
+         // Act
+         var result = await _handler.Handle(command);
+@@ -156,15 +137,7 @@
+             Location = "Location"
+         };
+ 
+-        var allEvents = new List<Event>
+-        {
+-            targetEvent,
+-            new Event { Id = 2, Name = "Second Event", StartDate = DateTime.UtcNow, EndDate = DateTime.UtcNow.AddDays(1), Location = "Location 2" },
+-            new Event { Id = 3, Name = "Third Event", StartDate = DateTime.UtcNow, EndDate = DateTime.UtcNow.AddDays(1), Location = "Location 3" }
+-        };
+-
+         _mockRepository.Setup(r => r.GetEventByIdAsync(eventId)).ReturnsAsync(targetEvent);
+-        _mockRepository.Setup(r => r.GetAllEventsAsync()).ReturnsAsync(allEvents);
+         _mockRepository.Setup(r => r.DeleteEventAsync(eventId)).Returns(Task.CompletedTask);
+ 
+         // Act
+@@ -191,15 +164,7 @@
+             Location = "Location"
+         };
+ 
+-        var allEvents = new List<Event>
+-        {
+-            new Event { Id = 1, Name = "First Event", StartDate = DateTime.UtcNow, EndDate = DateTime.UtcNow.AddDays(1), Location = "Location 1" },
+-            new Event { Id = 2, Name = "Second Event", StartDate = DateTime.UtcNow, EndDate = DateTime.UtcNow.AddDays(1), Location = "Location 2" },
+-            targetEvent
+-        };
+-
+         _mockRepository.Setup(r => r.GetEventByIdAsync(eventId)).ReturnsAsync(targetEvent);
+-        _mockRepository.Setup(r => r.GetAllEventsAsync()).ReturnsAsync(allEvents);
+         _mockRepository.Setup(r => r.DeleteEventAsync(eventId)).Returns(Task.CompletedTask);
+ 
+         // Act
+@@ -226,10 +191,7 @@
+             Location = "Location"
+         };
+ 
+-        var allEvents = new List<Event> { singleEvent };
+-
+         _mockRepository.Setup(r => r.GetEventByIdAsync(eventId)).ReturnsAsync(singleEvent);
+-        _mockRepository.Setup(r => r.GetAllEventsAsync()).ReturnsAsync(allEvents);
+         _mockRepository.Setup(r => r.DeleteEventAsync(eventId)).Returns(Task.CompletedTask);
+ 
+         // Act
+@@ -257,10 +219,7 @@
+             Location = "Location"
+         };
+ 
+-        var allEvents = new List<Event> { existingEvent };
+-
+         _mockRepository.Setup(r => r.GetEventByIdAsync(eventId)).ReturnsAsync(existingEvent);
+-        _mockRepository.Setup(r => r.GetAllEventsAsync()).ReturnsAsync(allEvents);
+         _mockRepository.Setup(r => r.DeleteEventAsync(eventId)).Returns(Task.CompletedTask);
+ 
+         // Act
+@@ -277,15 +236,9 @@
+         var eventId = 2;
+         var command = new DeleteEventCommand(eventId);
+ 
+-        var allEvents = new List<Event>
+-        {
+-            new Event { Id = 1, Name = "Duplicate Name", StartDate = DateTime.UtcNow, EndDate = DateTime.UtcNow.AddDays(1), Location = "Same Location" },
+-            new Event { Id = 2, Name = "Duplicate Name", StartDate = DateTime.UtcNow, EndDate = DateTime.UtcNow.AddDays(1), Location = "Same Location" },
+-            new Event { Id = 3, Name = "Duplicate Name", StartDate = DateTime.UtcNow, EndDate = DateTime.UtcNow.AddDays(1), Location = "Same Location" }
+-        };
++        var targetEvent = new Event { Id = 2, Name = "Duplicate Name", StartDate = DateTime.UtcNow, EndDate = DateTime.UtcNow.AddDays(1), Location = "Same Location" };
+ 
+-        _mockRepository.Setup(r => r.GetEventByIdAsync(eventId)).ReturnsAsync(allEvents[1]);
+-        _mockRepository.Setup(r => r.GetAllEventsAsync()).ReturnsAsync(allEvents);
++        _mockRepository.Setup(r => r.GetEventByIdAsync(eventId)).ReturnsAsync(targetEvent);
+         _mockRepository.Setup(r => r.DeleteEventAsync(eventId)).Returns(Task.CompletedTask);
+ 
+         // Act

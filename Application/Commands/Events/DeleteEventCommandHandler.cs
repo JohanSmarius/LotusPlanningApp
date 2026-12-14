@@ -22,9 +22,10 @@ public class DeleteEventCommandHandler : ICommandHandler<DeleteEventCommand, boo
     public async Task<bool> Handle(DeleteEventCommand command, CancellationToken cancellationToken = default)
     {
         var eventId = command.EventId;
-        
+
         var existingEvent = await _repository.GetEventByIdAsync(eventId);
-        if (existingEvent == null)
+
+        if (existingEvent is null)
         {
             _logger.LogWarning("Attempted to delete non-existent event {EventId}", eventId);
             return false;

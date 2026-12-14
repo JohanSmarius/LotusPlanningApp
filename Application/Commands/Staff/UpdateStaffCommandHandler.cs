@@ -30,6 +30,12 @@ public class UpdateStaffCommandHandler : ICommandHandler<UpdateStaffCommand, Ent
             throw new ApplicationLayerException($"Email {staff.Email} is already in use by another staff member.");
         }
 
+        // Validate certification expiry must be a future date if provided
+        if (staff.CertificationExpiry.HasValue && staff.CertificationExpiry.Value <= DateTime.UtcNow)
+        {
+            throw new ApplicationLayerException("CertificationExpiry must be a future date.");
+        }
+
         staff.UpdatedAt = DateTime.UtcNow;
 
         var updatedStaff = await _repository.UpdateStaffAsync(staff);

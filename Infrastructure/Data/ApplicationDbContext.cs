@@ -48,6 +48,14 @@ namespace LotusPlanningApp.Data
                 .HasForeignKey(sa => sa.StaffId)
                 .OnDelete(DeleteBehavior.Cascade);
 
+            builder.Entity<StaffAssignment>()
+                .Property(assignment => assignment.ActualHours)
+                .HasPrecision(18, 2);
+
+            builder.Entity<StaffAssignment>()
+                .Property(assignment => assignment.KilometersDriven)
+                .HasPrecision(18, 2);
+
             // Configure indexes for better performance
             builder.Entity<Event>()
                 .HasIndex(e => e.StartDate);

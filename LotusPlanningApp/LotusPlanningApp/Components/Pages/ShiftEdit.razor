@@ -1,6 +1,7 @@
 @page "/shifts/edit/{ShiftId:int}"
 @attribute [Authorize(Roles = "Admin")]
 @using Application
+@using Application.Common
 @using Application.DataAdapters
 @using Application.Queries.Shifts
 @using Application.Queries.Staff
@@ -510,13 +511,17 @@ else
             var allStaff = await GetActiveStaffHandler.Handle(staffQuery);
             var assignedStaffIds = currentAssignments.Select(a => a.StaffId).ToHashSet();
             
-            // Filter out already assigned staff and check availability
+            // Filter out already assigned staff, enforce certification validity, and check availability
             var availableStaffList = new List<Entities.Staff>();
-            
+
             foreach (var staffMember in allStaff)
             {
                 // Skip if already assigned to this shift
                 if (assignedStaffIds.Contains(staffMember.Id))
+                    continue;
+
+                // Only staff with certification expiry after assignment date can be assigned
+                if (!StaffEligibilityRules.HasValidCertificationForAssignment(staffMember, editShift.StartTime))
                     continue;
 
                 // Check if staff is available during shift time
